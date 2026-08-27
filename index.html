@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>極簡手機記帳 - 階層統計版</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      padding-bottom: env(safe-area-inset-bottom);
+      -webkit-tap-highlight-color: transparent;
+    }
+    .pb-safe { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+    details > summary::-webkit-details-marker { display: none; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 font-sans min-h-screen pb-safe">
+
+  <!-- 頂部頁首 -->
+  <header class="bg-blue-600 text-white p-4 sticky top-0 z-30 shadow-md flex justify-between items-center">
+    <div>
+      <h1 class="text-lg font-bold tracking-wide">極簡記帳 App</h1>
+      <p class="text-xs text-blue-100">當前成員：<span id="headerUser" class="font-semibold underline"></span></p>
+    </div>
+    <span class="text-2xl">📊</span>
+  </header>
+
+  <main class="p-4 max-w-md mx-auto">
+
+    <!-- TAB 1: 快速記帳 -->
+    <section id="tab-record" class="tab-content space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100">
+        <h2 id="formTitle" class="text-sm font-bold text-slate-700 mb-3 flex items-center gap-1.5">
+          <span>✍️</span> 新增支出
+        </h2>
+        <form id="recordForm" class="space-y-3">
+          <input type="hidden" id="editId">
+          
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">日期</label>
+            <input type="date" id="date" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:border-blue-500 font-medium" required>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">主分類</label>
+              <select id="category" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:border-blue-500 font-medium" required onchange="updateSubTags()"></select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-400 mb-1">子標籤</label>
+              <select id="subTag" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:border-blue-500 font-medium" required></select>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">金額</label>
+            <input type="number" id="amount" inputmode="decimal" placeholder="0" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-lg font-bold text-blue-600 focus:outline-none focus:border-blue-500" required>
+          </div>
+
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">備註</label>
+            <input type="text" id="note" placeholder="備註內容（選填）" class="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:border-blue-500">
+          </div>
+
+          <div class="pt-2 flex gap-2">
+            <button type="submit" id="submitBtn" class="flex-1 bg-blue-600 active:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow-lg shadow-blue-200 text-sm">儲存支出</button>
+            <button type="button" onclick="resetForm()" class="bg-slate-100 active:bg-slate-200 text-slate-600 px-4 rounded-xl text-sm font-medium">重設</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 2: 進階統計分析 -->
+    <section id="tab-analytics" class="tab-content hidden space-y-4">
+      
+      <!-- 1. 指定日期切換區塊 -->
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+        <div class="flex justify-between items-center">
+          <h2 class="text-xs font-bold text-slate-500 flex items-center gap-1">📅 查詢指定日期區間</h2>
+          <input type="date" id="statDatePicker" onchange="renderAnalytics()" class="bg-slate-50 border border-slate-200 rounded-lg p-1.5 text-xs font-bold text-blue-600 focus:outline-none">
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-center pt-1">
+          <div class="bg-blue-50/60 p-2.5 rounded-xl border border-blue-100">
+            <div id="statDayLabel" class="text-[10px] text-blue-500 font-medium">選定日總計</div>
+            <div id="selectedDayTotal" class="text-sm font-black text-blue-700 mt-0.5">$0</div>
+          </div>
+          <div class="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-100">
+            <div id="statMonthLabel" class="text-[10px] text-emerald-500 font-medium">選定月總計</div>
+            <div id="selectedMonthTotal" class="text-sm font-black text-emerald-700 mt-0.5">$0</div>
+          </div>
+          <div class="bg-purple-50/60 p-2.5 rounded-xl border border-purple-100">
+            <div id="statYearLabel" class="text-[10px] text-purple-500 font-medium">選定年總計</div>
+            <div id="selectedYearTotal" class="text-sm font-black text-purple-700 mt-0.5">$0</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 選定月份分類與子標籤詳細開銷與比例 -->
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+        <div class="flex justify-between items-center border-b border-slate-100 pb-2">
+          <h2 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">🏷️ 選定月份分類占比</h2>
+          <span id="catMonthBadge" class="text-[10px] bg-slate-100 text-slate-500 px-2 py-0.5 rounded-full font-bold"></span>
+        </div>
+
+        <div id="categoryBreakdownList" class="space-y-2"></div>
+      </div>
+
+      <!-- 3. 歷年對照區 (年 ➔ 月 ➔ 主分類 ➔ 子標籤 階層清單) -->
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+        <h2 class="text-sm font-bold text-slate-700 border-b border-slate-100 pb-2 flex items-center gap-1.5">📜 歷年對照總覽 (年 ➔ 月 ➔ 分類 ➔ 子標籤)</h2>
+        <div id="historyTreeList" class="space-y-2"></div>
+      </div>
+
+    </section>
+
+    <!-- TAB 3: 明細列表 -->
+    <section id="tab-history" class="tab-content hidden space-y-3">
+      <div class="flex justify-between items-center bg-white p-3 rounded-xl shadow-sm text-xs border border-slate-100">
+        <span class="text-slate-500 font-medium">資料檢視範圍：</span>
+        <select id="viewUserFilter" onchange="render()" class="bg-slate-50 border border-slate-200 rounded-lg p-1.5 font-bold text-blue-600 focus:outline-none">
+          <option value="current">僅看當前成員</option>
+          <option value="all">查看所有成員</option>
+        </select>
+      </div>
+
+      <div id="recordCards" class="space-y-2"></div>
+    </section>
+
+    <!-- TAB 4: 成員與設定 -->
+    <section id="tab-settings" class="tab-content hidden space-y-4">
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+        <h2 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">👥 成員管理</h2>
+        <div class="space-y-2" id="userListButtons"></div>
+        <div class="pt-2 flex gap-2">
+          <button onclick="addUser()" class="flex-1 bg-blue-50 text-blue-600 font-bold py-2.5 rounded-xl text-xs">+ 新增成員</button>
+          <button onclick="renameUser()" class="bg-slate-100 text-slate-700 font-medium px-3 rounded-xl text-xs">改名</button>
+          <button onclick="deleteUser()" class="bg-rose-50 text-rose-600 font-medium px-3 rounded-xl text-xs">刪除</button>
+        </div>
+      </div>
+
+      <!-- 主分類與子標籤管理區塊 -->
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 space-y-3">
+        <h2 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">⚙️ 分類標籤管理</h2>
+        
+        <!-- 主分類編輯與新增 -->
+        <div class="space-y-1.5">
+          <label class="block text-xs text-slate-400">主分類選取與編輯</label>
+          <div class="flex gap-2">
+            <select id="manageMainCatSelect" onchange="renderSubTagList()" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl p-2 text-sm font-medium focus:outline-none focus:border-blue-500"></select>
+            <button onclick="editMainCategory()" class="bg-slate-100 active:bg-slate-200 text-slate-700 font-medium px-3 rounded-xl text-xs whitespace-nowrap">改名</button>
+            <button onclick="addMainCategory()" class="bg-blue-50 active:bg-blue-100 text-blue-600 font-bold px-3 rounded-xl text-xs whitespace-nowrap">+ 新增主分類</button>
+          </div>
+        </div>
+
+        <!-- 子標籤管理 -->
+        <div class="pt-2 border-t border-slate-100 space-y-2">
+          <label class="block text-xs text-slate-400">子標籤清單</label>
+          <div class="flex gap-2">
+            <input type="text" id="newSubTag" placeholder="新增子標籤" class="flex-1 bg-slate-50 border border-slate-200 rounded-xl p-2 text-xs focus:outline-none focus:border-blue-500">
+            <button onclick="addSubTag()" class="bg-slate-800 active:bg-slate-900 text-white px-3 rounded-xl text-xs font-bold">新增</button>
+          </div>
+          <div id="subTagList" class="space-y-1.5 pt-1 max-h-36 overflow-y-auto"></div>
+        </div>
+      </div>
+
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 space-y-2">
+        <h2 class="text-sm font-bold text-slate-700 mb-2 flex items-center gap-1.5">📦 資料備份與匯出</h2>
+        <button onclick="exportExcel()" class="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-xl text-xs">匯出 Excel (CSV)</button>
+        <button onclick="exportJSON()" class="w-full bg-indigo-600 text-white font-bold py-2.5 rounded-xl text-xs">備份匯出 (JSON)</button>
+        <label class="block w-full bg-orange-500 text-white font-bold py-2.5 rounded-xl text-xs text-center cursor-pointer">
+          備份匯入 (JSON)
+          <input type="file" id="importFile" onchange="importJSON(event)" accept=".json" class="hidden">
+        </label>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- 底部固定導覽列 -->
+  <nav class="fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-40 px-2 py-1 shadow-lg">
+    <div class="max-w-md mx-auto grid grid-cols-4 text-center">
+      <button onclick="switchTab('record')" id="nav-record" class="nav-btn p-2 text-blue-600 flex flex-col items-center">
+        <span class="text-lg">✏️</span>
+        <span class="text-[10px] font-bold mt-0.5">記帳</span>
+      </button>
+      <button onclick="switchTab('analytics')" id="nav-analytics" class="nav-btn p-2 text-slate-400 flex flex-col items-center">
+        <span class="text-lg">📊</span>
+        <span class="text-[10px] font-bold mt-0.5">統計分析</span>
+      </button>
+      <button onclick="switchTab('history')" id="nav-history" class="nav-btn p-2 text-slate-400 flex flex-col items-center">
+        <span class="text-lg">📋</span>
+        <span class="text-[10px] font-bold mt-0.5">明細</span>
+      </button>
+      <button onclick="switchTab('settings')" id="nav-settings" class="nav-btn p-2 text-slate-400 flex flex-col items-center">
+        <span class="text-lg">⚙️</span>
+        <span class="text-[10px] font-bold mt-0.5">設定</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    const defaultData = {
+      users: [{ id: "u_default", name: "預設使用者" }],
+      currentUserId: "u_default",
+      categories: {
+        "餐食": ["早餐", "午餐", "晚餐", "飲料", "點心宵夜"],
+        "交通": ["捷運/公車", "加油", "計程車", "停車費", "機車保養"],
+        "網購": ["MOMO", "Pchome", "蝦皮", "串流平台", "其他"],
+        "其他": ["一般", "購物", "按摩", "美甲"]
+      },
+      records: []
+    };
+
+    let appData = JSON.parse(localStorage.getItem('appData')) || defaultData;
+
+    if (!appData.users || appData.users.length === 0) {
+      appData.users = [{ id: "u_default", name: "預設使用者" }];
+      appData.currentUserId = "u_default";
+    }
+
+    function saveData() {
+      localStorage.setItem('appData', JSON.stringify(appData));
+      render();
+    }
+
+    /* ---- Tab 切換 ---- */
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.add('hidden'));
+      document.getElementById(`tab-${tabId}`).classList.remove('hidden');
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.remove('text-blue-600');
+        btn.classList.add('text-slate-400');
+      });
+      document.getElementById(`nav-${tabId}`).classList.remove('text-slate-400');
+      document.getElementById(`nav-${tabId}`).classList.add('text-blue-600');
+
+      if (tabId === 'analytics') renderAnalytics();
+      if (tabId === 'settings') renderCatManager();
+    }
+
+    /* ---- 分類與標籤初始化 ---- */
+    function initCategories() {
+      const catSelect = document.getElementById('category');
+      const keys = Object.keys(appData.categories);
+      catSelect.innerHTML = keys.map(c => `<option value="${c}">${c}</option>`).join('');
+      updateSubTags();
+    }
+
+    function updateSubTags() {
+      const cat = document.getElementById('category').value;
+      const subSelect = document.getElementById('subTag');
+      const tags = appData.categories[cat] || [];
+      subSelect.innerHTML = tags.map(s => `<option value="${s}">${s}</option>`).join('');
+    }
+
+    /* ---- 支出紀錄 CRUD ---- */
+    document.getElementById('recordForm').onsubmit = (e) => {
+      e.preventDefault();
+      const editId = document.getElementById('editId').value;
+      const record = {
+        id: editId || Date.now().toString(),
+        userId: appData.currentUserId,
+        date: document.getElementById('date').value,
+        category: document.getElementById('category').value,
+        subTag: document.getElementById('subTag').value,
+        amount: Number(document.getElementById('amount').value),
+        note: document.getElementById('note').value
+      };
+
+      if (editId) {
+        const idx = appData.records.findIndex(r => r.id === editId);
+        if (idx !== -1) appData.records[idx] = record;
+      } else {
+        appData.records.push(record);
+      }
+      resetForm();
+      saveData();
+      switchTab('history');
+    };
+
+    function resetForm() {
+      document.getElementById('recordForm').reset();
+      document.getElementById('editId').value = '';
+      document.getElementById('formTitle').innerHTML = '<span>✍️</span> 新增支出';
+      document.getElementById('submitBtn').innerText = '儲存支出';
+      document.getElementById('date').value = new Date().toISOString().split('T')[0];
+      initCategories();
+    }
+
+    function editRecord(id) {
+      const r = appData.records.find(item => item.id === id);
+      if (!r) return;
+      document.getElementById('editId').value = r.id;
+      document.getElementById('date').value = r.date;
+      document.getElementById('category').value = r.category;
+      updateSubTags();
+      document.getElementById('subTag').value = r.subTag || r.subCategory;
+      document.getElementById('amount').value = r.amount;
+      document.getElementById('note').value = r.note || r.item || '';
+
+      document.getElementById('formTitle').innerHTML = '<span>✏️</span> 編輯支出';
+      document.getElementById('submitBtn').innerText = '更新支出';
+      switchTab('record');
+    }
+
+    function deleteRecord(id) {
+      if (confirm('確定要刪除這筆紀錄嗎？')) {
+        appData.records = appData.records.filter(r => r.id !== id);
+        saveData();
+      }
+    }
+
+    /* ---- 核心功能: 統計與分析區塊 ---- */
+    function renderAnalytics() {
+      const selectedDate = document.getElementById('statDatePicker').value || new Date().toISOString().split('T')[0];
+      document.getElementById('statDatePicker').value = selectedDate;
+
+      const selectedMonth = selectedDate.slice(0, 7);
+      const selectedYear = selectedDate.slice(0, 4);
+
+      document.getElementById('statDayLabel').innerText = `${selectedDate.slice(5)} 總計`;
+      document.getElementById('statMonthLabel').innerText = `${selectedMonth} 月計`;
+      document.getElementById('statYearLabel').innerText = `${selectedYear} 年計`;
+      document.getElementById('catMonthBadge').innerText = selectedMonth;
+
+      const userRecords = appData.records.filter(r => !r.userId || r.userId === appData.currentUserId);
+
+      // 1. 動態計算指定日/月/年總額
+      let daySum = 0, monthSum = 0, yearSum = 0;
+      userRecords.forEach(r => {
+        if (r.date === selectedDate) daySum += r.amount;
+        if (r.date.startsWith(selectedMonth)) monthSum += r.amount;
+        if (r.date.startsWith(selectedYear)) yearSum += r.amount;
+      });
+
+      document.getElementById('selectedDayTotal').innerText = `$${daySum.toLocaleString()}`;
+      document.getElementById('selectedMonthTotal').innerText = `$${monthSum.toLocaleString()}`;
+      document.getElementById('selectedYearTotal').innerText = `$${yearSum.toLocaleString()}`;
+
+      // 2. 選定月份分類與子標籤詳細開銷 (頂部單月展開)
+      const monthRecords = userRecords.filter(r => r.date.startsWith(selectedMonth));
+      const catMap = {};
+
+      monthRecords.forEach(r => {
+        const cat = r.category || '其他';
+        const sub = r.subTag || r.subCategory || '一般';
+        if (!catMap[cat]) catMap[cat] = { total: 0, subTags: {} };
+        if (!catMap[cat].subTags[sub]) catMap[cat].subTags[sub] = 0;
+
+        catMap[cat].total += r.amount;
+        catMap[cat].subTags[sub] += r.amount;
+      });
+
+      const catContainer = document.getElementById('categoryBreakdownList');
+      if (monthSum === 0) {
+        catContainer.innerHTML = `<div class="text-center py-6 text-slate-400 text-xs">該月份尚無消費紀錄</div>`;
+      } else {
+        const sortedCats = Object.keys(catMap).sort((a,b) => catMap[b].total - catMap[a].total);
+        catContainer.innerHTML = sortedCats.map(cat => {
+          const catData = catMap[cat];
+          const catPct = ((catData.total / monthSum) * 100).toFixed(1);
+
+          const subTags = catData.subTags;
+          const sortedSubTags = Object.keys(subTags).sort((a,b) => subTags[b] - subTags[a]);
+
+          const subTagHtml = sortedSubTags.map(sub => {
+            const subAmt = subTags[sub];
+            const subPctInCat = ((subAmt / catData.total) * 100).toFixed(1);
+            return `
+              <div class="flex justify-between items-center text-xs py-1 border-b border-slate-100 last:border-none">
+                <span class="text-slate-600">🔹 ${sub}</span>
+                <div class="space-x-2">
+                  <span class="text-slate-400 text-[10px]">${subPctInCat}%</span>
+                  <span class="font-semibold text-slate-800">$${subAmt.toLocaleString()}</span>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+          return `
+            <details class="group bg-slate-50 rounded-xl p-3 border border-slate-200">
+              <summary class="cursor-pointer list-none">
+                <div class="flex justify-between items-center mb-1">
+                  <div class="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
+                    <span class="transition-transform group-open:rotate-90 text-slate-400">▶</span>
+                    <span>${cat}</span>
+                  </div>
+                  <div class="text-right">
+                    <span class="text-xs font-black text-blue-600">$${catData.total.toLocaleString()}</span>
+                    <span class="text-[10px] text-slate-400 ml-1">(${catPct}%)</span>
+                  </div>
+                </div>
+                <div class="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mt-1.5">
+                  <div class="bg-blue-600 h-1.5 rounded-full" style="width: ${catPct}%"></div>
+                </div>
+              </summary>
+              <div class="mt-2.5 pt-2 border-t border-slate-200/60 bg-white/60 p-2 rounded-lg space-y-0.5">
+                ${subTagHtml}
+              </div>
+            </details>
+          `;
+        }).join('');
+      }
+
+      // 3. 歷年對照區 (年 ➔ 月 ➔ 主分類 ➔ 子標籤 階層清單)
+      const treeMap = {};
+      userRecords.forEach(r => {
+        if (!r.date) return;
+        const y = r.date.substring(0, 4);
+        const m = r.date.substring(5, 7);
+        const cat = r.category || '其他';
+        const sub = r.subTag || r.subCategory || '一般';
+
+        if (!treeMap[y]) treeMap[y] = { total: 0, months: {} };
+        if (!treeMap[y].months[m]) treeMap[y].months[m] = { total: 0, categories: {} };
+        if (!treeMap[y].months[m].categories[cat]) treeMap[y].months[m].categories[cat] = { total: 0, subTags: {} };
+        if (!treeMap[y].months[m].categories[cat].subTags[sub]) treeMap[y].months[m].categories[cat].subTags[sub] = 0;
+
+        treeMap[y].total += r.amount;
+        treeMap[y].months[m].total += r.amount;
+        treeMap[y].months[m].categories[cat].total += r.amount;
+        treeMap[y].months[m].categories[cat].subTags[sub] += r.amount;
+      });
+
+      const historyContainer = document.getElementById('historyTreeList');
+      const sortedYears = Object.keys(treeMap).sort((a,b) => b.localeCompare(a));
+
+      if (sortedYears.length === 0) {
+        historyContainer.innerHTML = `<div class="text-center py-6 text-slate-400 text-xs">尚無任何歷史統計數據</div>`;
+      } else {
+        historyContainer.innerHTML = sortedYears.map(y => {
+          const yData = treeMap[y];
+          const sortedMonths = Object.keys(yData.months).sort((a,b) => b.localeCompare(a));
+
+          const monthListHtml = sortedMonths.map(m => {
+            const mData = yData.months[m];
+            const sortedCats = Object.keys(mData.categories).sort((a,b) => mData.categories[b].total - mData.categories[a].total);
+
+            // 類別層級 HTML
+            const catListHtml = sortedCats.map(cat => {
+              const catData = mData.categories[cat];
+              const catPct = mData.total > 0 ? ((catData.total / mData.total) * 100).toFixed(1) : '0.0';
+              const sortedSubTags = Object.keys(catData.subTags).sort((a,b) => catData.subTags[b] - catData.subTags[a]);
+
+              // 子標籤層級 HTML
+              const subTagListHtml = sortedSubTags.map(sub => {
+                const subAmt = catData.subTags[sub];
+                const subPct = catData.total > 0 ? ((subAmt / catData.total) * 100).toFixed(1) : '0.0';
+                return `
+                  <div class="flex justify-between items-center text-[11px] py-1 border-b border-slate-100 last:border-none pl-2">
+                    <span class="text-slate-600">🔹 ${sub}</span>
+                    <div class="space-x-1.5">
+                      <span class="text-slate-400 text-[10px]">${subPct}%</span>
+                      <span class="font-semibold text-slate-700">$${subAmt.toLocaleString()}</span>
+                    </div>
+                  </div>
+                `;
+              }).join('');
+
+              return `
+                <details class="group/c bg-white rounded-lg p-2 border border-slate-200/80 mb-1">
+                  <summary class="cursor-pointer list-none flex justify-between items-center">
+                    <div class="flex items-center gap-1 font-bold text-slate-700 text-xs">
+                      <span class="transition-transform group-open/c:rotate-90 text-slate-400 text-[10px]">▶</span>
+                      <span>🏷️ ${cat}</span>
+                    </div>
+                    <div class="text-right">
+                      <span class="text-xs font-bold text-blue-600">$${catData.total.toLocaleString()}</span>
+                      <span class="text-[10px] text-slate-400 ml-0.5">(${catPct}%)</span>
+                    </div>
+                  </summary>
+                  <div class="mt-1.5 pt-1.5 border-t border-slate-100 space-y-0.5">
+                    ${subTagListHtml}
+                  </div>
+                </details>
+              `;
+            }).join('');
+
+            return `
+              <details class="group/m bg-slate-100/70 rounded-xl p-2.5 border border-slate-200/60 mb-2">
+                <summary class="cursor-pointer list-none flex justify-between items-center">
+                  <div class="flex items-center gap-1.5 font-bold text-slate-800 text-xs">
+                    <span class="transition-transform group-open/m:rotate-90 text-slate-400 text-[10px]">▶</span>
+                    <span>🗓️ ${m} 月</span>
+                    <button type="button" onclick="event.stopPropagation(); setStatDate('${y}-${m}-01');" class="ml-1 text-[10px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200 hover:bg-blue-100 font-normal">定位此月</button>
+                  </div>
+                  <span class="text-xs font-black text-slate-800">$${mData.total.toLocaleString()}</span>
+                </summary>
+                <div class="mt-2 pt-2 border-t border-slate-200/60 space-y-1">
+                  ${catListHtml}
+                </div>
+              </details>
+            `;
+          }).join('');
+
+          return `
+            <details class="group bg-slate-50 rounded-2xl p-3 border border-slate-200 mb-2" open>
+              <summary class="cursor-pointer list-none flex justify-between items-center">
+                <div class="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
+                  <span class="transition-transform group-open:rotate-90 text-slate-400">▶</span>
+                  <span>📅 ${y} 年度總開銷</span>
+                </div>
+                <span class="text-xs font-black text-purple-700">$${yData.total.toLocaleString()}</span>
+              </summary>
+              <div class="mt-2.5 pt-2 border-t border-slate-200 space-y-1">
+                ${monthListHtml}
+              </div>
+            </details>
+          `;
+        }).join('');
+      }
+    }
+
+    function setStatDate(dateStr) {
+      document.getElementById('statDatePicker').value = dateStr;
+      renderAnalytics();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /* ---- 成員管理 ---- */
+    function switchUser(userId) {
+      appData.currentUserId = userId;
+      saveData();
+    }
+
+    function addUser() {
+      const name = prompt('請輸入新成員姓名：');
+      if (name && name.trim()) {
+        const newId = 'u_' + Date.now();
+        appData.users.push({ id: newId, name: name.trim() });
+        appData.currentUserId = newId;
+        saveData();
+      }
+    }
+
+    function renameUser() {
+      const currentUser = appData.users.find(u => u.id === appData.currentUserId);
+      if (!currentUser) return;
+      const newName = prompt('修改成員名稱：', currentUser.name);
+      if (newName && newName.trim() && newName !== currentUser.name) {
+        currentUser.name = newName.trim();
+        saveData();
+      }
+    }
+
+    function deleteUser() {
+      if (appData.users.length <= 1) {
+        alert('最少需要保留一位成員！');
+        return;
+      }
+      const currentUser = appData.users.find(u => u.id === appData.currentUserId);
+      if (confirm(`確定要刪除成員「${currentUser.name}」與相關紀錄嗎？`)) {
+        appData.records = appData.records.filter(r => r.userId !== appData.currentUserId);
+        appData.users = appData.users.filter(u => u.id !== appData.currentUserId);
+        appData.currentUserId = appData.users[0].id;
+        saveData();
+      }
+    }
+
+    /* ---- 畫面渲染 ---- */
+    function render() {
+      const currentUser = appData.users.find(u => u.id === appData.currentUserId) || appData.users[0];
+      document.getElementById('headerUser').innerText = currentUser.name;
+
+      const userBox = document.getElementById('userListButtons');
+      userBox.innerHTML = appData.users.map(u => `
+        <button onclick="switchUser('${u.id}')" class="w-full text-left p-2.5 rounded-xl border flex justify-between items-center text-xs font-medium ${u.id === appData.currentUserId ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-slate-200 bg-slate-50 text-slate-700'}">
+          <span>👤 ${u.name}</span>
+          ${u.id === appData.currentUserId ? '<span class="text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded-full">使用中</span>' : ''}
+        </button>
+      `).join('');
+
+      const viewMode = document.getElementById('viewUserFilter').value;
+      let displayRecords = appData.records;
+      if (viewMode === 'current') {
+        displayRecords = appData.records.filter(r => !r.userId || r.userId === appData.currentUserId);
+      }
+
+      const getUserName = (uid) => (appData.users.find(u => u.id === uid) || {}).name || '未知';
+
+      const cardContainer = document.getElementById('recordCards');
+      if (displayRecords.length === 0) {
+        cardContainer.innerHTML = `<div class="text-center py-8 text-slate-400 text-xs">尚無任何支出紀錄</div>`;
+      } else {
+        cardContainer.innerHTML = displayRecords.sort((a,b) => b.date.localeCompare(a.date)).map(r => `
+          <div class="bg-white p-3.5 rounded-2xl shadow-sm border border-slate-100 flex justify-between items-center">
+            <div class="space-y-1">
+              <div class="flex items-center gap-1.5">
+                <span class="text-[10px] font-bold bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md">${getUserName(r.userId || appData.currentUserId)}</span>
+                <span class="text-xs text-slate-400">${r.date}</span>
+              </div>
+              <div class="flex items-center gap-1">
+                <span class="text-xs font-bold text-blue-800 bg-blue-50 px-2 py-0.5 rounded-md">${r.category}</span>
+                <span class="text-xs text-slate-600 bg-slate-50 px-2 py-0.5 rounded-md">${r.subTag || r.subCategory}</span>
+              </div>
+              ${r.note || r.item ? `<p class="text-xs text-slate-500 pt-0.5">${r.note || r.item}</p>` : ''}
+            </div>
+            <div class="text-right space-y-1">
+              <div class="text-base font-black text-slate-900">$${r.amount.toLocaleString()}</div>
+              <div class="space-x-2 text-xs">
+                <button onclick="editRecord('${r.id}')" class="text-blue-600 font-medium">編輯</button>
+                <button onclick="deleteRecord('${r.id}')" class="text-rose-500 font-medium">刪除</button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      }
+
+      renderAnalytics();
+    }
+
+    /* ---- 分類維護 ---- */
+    function renderCatManager() {
+      const select = document.getElementById('manageMainCatSelect');
+      const currentVal = select.value;
+      const keys = Object.keys(appData.categories);
+      
+      select.innerHTML = keys.map(c => `<option value="${c}">${c}</option>`).join('');
+      
+      if (currentVal && keys.includes(currentVal)) {
+        select.value = currentVal;
+      }
+      renderSubTagList();
+    }
+
+    // 1. 新增主分類
+    function addMainCategory() {
+      const nameInput = prompt('請輸入新主分類名稱：');
+      if (!nameInput || !nameInput.trim()) return;
+      const newName = nameInput.trim();
+
+      if (appData.categories[newName]) {
+        alert('該主分類名稱已存在！');
+        return;
+      }
+
+      appData.categories[newName] = []; // 初始化子標籤陣列
+      saveData();
+      initCategories();
+      renderCatManager();
+      document.getElementById('manageMainCatSelect').value = newName;
+      renderSubTagList();
+    }
+
+    // 2. 編輯 (修改) 主分類名稱 (同步更新歷史消費紀錄)
+    function editMainCategory() {
+      const oldName = document.getElementById('manageMainCatSelect').value;
+      if (!oldName) {
+        alert('請先選擇要修改的主分類！');
+        return;
+      }
+
+      const newNameInput = prompt('請輸入新的主分類名稱：', oldName);
+      if (!newNameInput || !newNameInput.trim() || newNameInput.trim() === oldName) return;
+      const newName = newNameInput.trim();
+
+      if (appData.categories[newName]) {
+        alert('該主分類名稱已存在！');
+        return;
+      }
+
+      // 替換 categories 物件的 Key 鍵名
+      appData.categories[newName] = appData.categories[oldName] || [];
+      delete appData.categories[oldName];
+
+      // 同步更新所有歷史紀錄中的 category 欄位
+      appData.records.forEach(r => {
+        if (r.category === oldName) {
+          r.category = newName;
+        }
+      });
+
+      saveData();
+      initCategories();
+      renderCatManager();
+      document.getElementById('manageMainCatSelect').value = newName;
+      renderSubTagList();
+    }
+
+    function renderSubTagList() {
+      const cat = document.getElementById('manageMainCatSelect').value;
+      const subList = document.getElementById('subTagList');
+      if (!cat || !appData.categories[cat]) {
+        subList.innerHTML = `<div class="text-slate-400 text-xs py-2 text-center">尚無選擇任何主分類</div>`;
+        return;
+      }
+
+      const tags = appData.categories[cat] || [];
+      if (tags.length === 0) {
+        subList.innerHTML = `<div class="text-slate-400 text-xs py-2 text-center">該主分類下暫無子標籤</div>`;
+        return;
+      }
+
+      subList.innerHTML = tags.map((tag, idx) => `
+        <div class="flex justify-between items-center bg-slate-50 p-2 rounded-xl text-xs">
+          <span class="font-medium text-slate-700">${tag}</span>
+          <button onclick="deleteSubTag('${cat}', ${idx})" class="text-rose-500 font-bold">刪除</button>
+        </div>
+      `).join('');
+    }
+
+    function addSubTag() {
+      const cat = document.getElementById('manageMainCatSelect').value;
+      const tag = document.getElementById('newSubTag').value.trim();
+      if (!cat) {
+        alert('請先選擇主分類！');
+        return;
+      }
+      if (cat && tag && !appData.categories[cat].includes(tag)) {
+        appData.categories[cat].push(tag);
+        document.getElementById('newSubTag').value = '';
+        saveData();
+        initCategories();
+        renderSubTagList();
+      }
+    }
+
+    function deleteSubTag(cat, index) {
+      appData.categories[cat].splice(index, 1);
+      saveData();
+      initCategories();
+      renderSubTagList();
+    }
+
+    /* ---- 備份與匯出 ---- */
+    function exportExcel() {
+      let csv = "\uFEFF成員,日期,主分類,子標籤,金額,備註\n";
+      const getUserName = (uid) => (appData.users.find(u => u.id === uid) || {}).name || '預設成員';
+
+      appData.records.forEach(r => {
+        const uName = getUserName(r.userId || appData.currentUserId);
+        csv += `"${uName}","${r.date}","${r.category}","${r.subTag || r.subCategory || ''}",${r.amount},"${r.note || r.item || ''}"\n`;
+      });
+
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `手機記帳匯出_${new Date().toISOString().split('T')[0]}.csv`;
+      a.click();
+    }
+
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `手機記帳備份_${new Date().toISOString().split('T')[0]}.json`;
+      a.click();
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const imported = JSON.parse(evt.target.result);
+          appData.users = imported.users || [{ id: "u_default", name: "預設使用者" }];
+          appData.currentUserId = imported.currentUserId || appData.users[0].id;
+          appData.categories = imported.categories || imported.categoriesData || defaultData.categories;
+          appData.records = (imported.records || imported.expenses || []).map(r => ({
+            id: r.id || Date.now().toString(),
+            userId: r.userId || appData.currentUserId,
+            date: r.date,
+            category: r.category === '吃' ? '餐食' : r.category,
+            subTag: r.subTag || r.subCategory || '一般',
+            amount: Number(r.amount),
+            note: r.note || r.item || ''
+          }));
+
+          saveData();
+          initCategories();
+          alert('備份資料成功匯入！');
+        } catch(err) {
+          alert('備份檔解析失敗！');
+        }
+      };
+      reader.readAsText(file);
+    }
+
+    // 初始化
+    document.getElementById('date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('statDatePicker').value = new Date().toISOString().split('T')[0];
+    initCategories();
+    render();
+  </script>
+</body>
+</html>
